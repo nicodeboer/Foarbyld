@@ -32,6 +32,10 @@ pub use text::{find_in_text, PageText, SearchMatch};
 /// Hard cap so a one-letter query on a huge document cannot flood the UI.
 const MAX_MATCHES: usize = 20_000;
 
+/// Render caps: the width comes from the webview, so bound the bitmap size.
+const MAX_RENDER_WIDTH: u32 = 16_384;
+const MAX_RENDER_PIXELS: f64 = 100_000_000.0; // ~400 MB RGBA
+
 #[derive(Debug, thiserror::Error)]
 pub enum PdfError {
     #[error("PDFium library not found ({0}). Run `npm run fetch:pdfium` or set PDFIUM_LIB_DIR.")]
@@ -340,7 +344,12 @@ fn get_page<'a>(doc: &'a PdfDocument<'_>, page_index: usize) -> Result<PdfPage<'
 
 fn render_page(doc: &PdfDocument<'_>, page_index: usize, width_px: u32) -> Result<RenderedPage, PdfError> {
     let page = get_page(doc, page_index)?;
-    let config = PdfRenderConfig::new().set_target_width(width_px.max(1) as Pixels);
+    let (pw, ph) = (page.width().value.max(1.0) as f64, page.height().value.max(1.0) as f64);
+    let mut width = width_px.clamp(1, MAX_RENDER_WIDTH) as f64;
+    if width * (width * ph / pw) > MAX_RENDER_PIXELS {
+        width = (MAX_RENDER_PIXELS * pw / ph).sqrt();
+    }
+    let config = PdfRenderConfig::new().set_target_width(width.max(1.0) as Pixels);
     let bitmap = page.render_with_config(&config)?;
     Ok(RenderedPage {
         width: bitmap.width() as u32,

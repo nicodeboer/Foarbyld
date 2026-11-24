@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
 
 use crate::{PageSize, PdfError, RenderedPage};
 
@@ -26,6 +26,12 @@ impl ImageDoc {
             .map_err(|e| err(&e))?
             .into_decoder()
             .map_err(|e| err(&e))?;
+        // Bound decoder memory/dimensions (decompression bombs).
+        let mut limits = Limits::default();
+        limits.max_image_width = Some(32_768);
+        limits.max_image_height = Some(32_768);
+        limits.max_alloc = Some(512 * 1024 * 1024);
+        decoder.set_limits(limits).map_err(|e| err(&e))?;
         let orientation = decoder.orientation().map_err(|e| err(&e))?;
         let mut img = DynamicImage::from_decoder(decoder).map_err(|e| err(&e))?;
         img.apply_orientation(orientation);

@@ -61,7 +61,7 @@ Linux needs: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindi
   Linux/Windows (x64, arm64) are release targets; macOS arm64 is released as an ad-hoc signed, not notarized .dmg (`release.yml`); macOS x64 is development only.
 - **Markdown** (ADR 0004) is rendered in Rust (`md-core`) and shown as DOM in `MarkdownViewer.vue`, separate from the
   PDFium engine and its id space (`App.vue` holds `markdown` XOR `doc`). Output is sanitized by ammonia; local images are
-  inlined as `data:` URIs, remote images become links (CSP is `'self' data:`). Do not loosen this without updating the ADR.
+  inlined as `data:` URIs, remote images become links (CSP is `'self' data: blob:` (+ `ipc:`; `object-src/base-uri/form-action 'none'`)). Do not loosen this without updating the ADR.
   Find uses `window.find`, so it works from Enter/Shift+Enter, not from the find field.
 - Dependencies must stay Apache-2.0-compatible: no GPL/AGPL (this is why MuPDF was rejected, ADR 0002).
 
