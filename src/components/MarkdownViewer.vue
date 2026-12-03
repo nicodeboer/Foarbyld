@@ -1,19 +1,17 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { ref } from "vue";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 // `html` comes from md-core, which sanitizes it (scripts, handlers, remote images).
-const props = defineProps<{ html: string; zoom: number }>();
+defineProps<{ html: string; zoom: number }>();
 const emit = defineEmits<{ (e: "zoom-by", factor: number): void }>();
 
 const scroller = ref<HTMLElement | null>(null);
 
-watch(
-  () => props.html,
-  () => {
-    if (scroller.value) scroller.value.scrollTop = 0;
-  },
-);
+/** Called when a different document is shown; live previews keep their scroll position. */
+function resetScroll() {
+  if (scroller.value) scroller.value.scrollTop = 0;
+}
 
 function onWheel(e: WheelEvent) {
   if (!e.ctrlKey) return;
@@ -47,7 +45,7 @@ function find(query: string, caseSensitive: boolean, backwards: boolean): boolea
   return f.call(window, query, caseSensitive, backwards, true);
 }
 
-defineExpose({ find });
+defineExpose({ find, resetScroll });
 </script>
 
 <template>

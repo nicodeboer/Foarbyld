@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
-import { open } from "@tauri-apps/plugin-dialog";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import MarkdownEditor from "./components/MarkdownEditor.vue";
 import MarkdownViewer from "./components/MarkdownViewer.vue";
 import PdfViewer from "./components/PdfViewer.vue";
 import ThumbnailSidebar from "./components/ThumbnailSidebar.vue";
@@ -17,6 +19,9 @@ import {
   openDocument,
   openMarkdown,
   PDF_EXTENSIONS,
+  readMarkdown,
+  renderMarkdown,
+  saveMarkdown,
   searchText,
   type DocInfo,
   type SearchMatch,
@@ -31,9 +36,23 @@ const firstPageMs = ref<number | null>(null);
 const sidebarOpen = ref(true);
 const currentPage = ref(0);
 const viewer = ref<InstanceType<typeof PdfViewer> | null>(null);
-const mdViewer = ref<InstanceType<typeof MarkdownViewer> | null>(null);
+/** Find and scroll API shared by the Markdown viewer and the editor's preview. */
+interface MarkdownHandle {
+  find: (query: string, caseSensitive: boolean, backwards: boolean) => boolean;
+  resetScroll: () => void;
+}
+
+const mdViewer = ref<MarkdownHandle | null>(null);
 /** Rendered HTML of the open Markdown file; mutually exclusive with `doc`. */
 const markdown = ref<string | null>(null);
+/** Path of the open Markdown file; null for a new document that is not saved yet. */
+const mdPath = ref<string | null>(null);
+/** Editor source; null until the file is loaded for editing. */
+const mdSource = ref<string | null>(null);
+/** Source as last loaded from or written to disk. */
+const mdSaved = ref("");
+const editing = ref(false);
+const dirty = computed(() => mdSource.value !== null && mdSource.value !== mdSaved.value);
 
 let openStartedAt = 0;
 
@@ -45,6 +64,7 @@ const hasContent = () => doc.value !== null || markdown.value !== null;
 const fitWidth = () => setZoom(viewer.value && doc.value ? viewer.value.fitWidthZoom() : 1);
 
 async function openPath(path: string) {
+  if (!(await confirmDiscard())) return;
   error.value = null;
   firstPageMs.value = null;
   const previous = doc.value;
@@ -53,14 +73,22 @@ async function openPath(path: string) {
     if (isMarkdownFile(path)) {
       markdown.value = await openMarkdown(path);
       doc.value = null;
+      mdPath.value = path;
+      mdSource.value = null;
+      editing.value = false;
       fileName.value = path.split(/[\\/]/).pop() ?? path;
       if (previous) void closePdf(previous.id);
       setZoom(1);
+      await nextTick();
+      mdViewer.value?.resetScroll();
       return;
     }
     openStartedAt = performance.now();
     const info = await openDocument(path);
     markdown.value = null;
+    mdPath.value = null;
+    mdSource.value = null;
+    editing.value = false;
     doc.value = info;
     fileName.value = path.split(/[\\/]/).pop() ?? path;
     if (previous) void closePdf(previous.id);
@@ -69,6 +97,81 @@ async function openPath(path: string) {
   } catch (e) {
     error.value = String(e);
   }
+}
+
+/** Asks before unsaved Markdown edits are dropped. Returns false if the action should be cancelled. */
+async function confirmDiscard(): Promise<boolean> {
+  if (!dirty.value) return true;
+  const saveFirst = await ask(`Save changes to ${fileName.value}?`, {
+    title: "Unsaved changes",
+    okLabel: "Save",
+    cancelLabel: "Discard",
+  });
+  return saveFirst ? saveDocument() : true;
+}
+
+/** Saves the editor source; asks for a location when the document is new. Returns false if nothing was saved. */
+async function saveDocument(): Promise<boolean> {
+  const text = mdSource.value;
+  if (text === null) return false;
+  try {
+    let target = mdPath.value;
+    if (target === null) {
+      target = await save({
+        defaultPath: fileName.value,
+        filters: [{ name: "Markdown", extensions: MARKDOWN_EXTENSIONS }],
+      });
+      if (target === null) return false;
+      mdPath.value = target;
+      fileName.value = target.split(/[\\/]/).pop() ?? target;
+    }
+    await saveMarkdown(target, text);
+    mdSaved.value = text;
+    return true;
+  } catch (e) {
+    error.value = String(e);
+    return false;
+  }
+}
+
+async function newMarkdown() {
+  if (!(await confirmDiscard())) return;
+  error.value = null;
+  firstPageMs.value = null;
+  const previous = doc.value;
+  resetFind();
+  markdown.value = "";
+  doc.value = null;
+  mdPath.value = null;
+  mdSource.value = "";
+  mdSaved.value = "";
+  editing.value = true;
+  fileName.value = "Untitled.md";
+  if (previous) void closePdf(previous.id);
+  setZoom(1);
+}
+
+/** Switches between the split editor and the reading view. */
+async function toggleEditing() {
+  if (markdown.value === null) return;
+  if (editing.value) {
+    markdown.value = await renderMarkdown(mdSource.value ?? "", mdPath.value);
+    editing.value = false;
+    await nextTick();
+    mdViewer.value?.resetScroll();
+    return;
+  }
+  if (mdSource.value === null && mdPath.value !== null) {
+    try {
+      const text = await readMarkdown(mdPath.value);
+      mdSource.value = text;
+      mdSaved.value = text;
+    } catch (e) {
+      error.value = String(e);
+      return;
+    }
+  }
+  editing.value = true;
 }
 
 async function chooseFile() {
@@ -185,6 +288,12 @@ function onWindowKey(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
     e.preventDefault();
     void openFind();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
+    e.preventDefault();
+    void newMarkdown();
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    void saveDocument();
   } else if (e.key === "F3" && findOpen.value) {
     e.preventDefault();
     step(e.shiftKey ? -1 : 1);
@@ -208,6 +317,7 @@ const findStatus = () => {
 };
 
 let unlisten: (() => void) | undefined;
+let unlistenClose: (() => void) | undefined;
 onMounted(async () => {
   window.addEventListener("keydown", onWindowKey);
   unlisten = await getCurrentWebview().onDragDropEvent((event) => {
@@ -219,6 +329,13 @@ onMounted(async () => {
       const file = p.paths.find(isSupportedFile);
       if (file) void openPath(file);
     }
+  });
+
+  const appWindow = getCurrentWindow();
+  unlistenClose = await appWindow.onCloseRequested(async (event) => {
+    if (!dirty.value) return;
+    event.preventDefault();
+    if (await confirmDiscard()) await appWindow.destroy();
   });
 
   const missing = await engineError();
@@ -234,6 +351,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("keydown", onWindowKey);
   clearTimeout(searchTimer);
   unlisten?.();
+  unlistenClose?.();
 });
 </script>
 
@@ -241,6 +359,11 @@ onBeforeUnmount(() => {
   <div class="app" :class="{ dragging }">
     <header class="toolbar">
       <button @click="chooseFile">Open…</button>
+      <button title="New Markdown document (Ctrl/Cmd+N)" @click="newMarkdown">New</button>
+      <button :disabled="markdown === null" :title="editing ? 'Back to the reading view' : 'Edit this Markdown document'" @click="toggleEditing">
+        {{ editing ? "Done" : "Edit" }}
+      </button>
+      <button :disabled="mdSource === null" title="Save (Ctrl/Cmd+S)" @click="saveDocument">Save</button>
       <span class="sep" />
       <button :disabled="!hasContent()" title="Zoom out" @click="zoomBy(1 / 1.25)">−</button>
       <span class="zoom">{{ Math.round(zoom * 100) }}%</span>
@@ -256,7 +379,9 @@ onBeforeUnmount(() => {
       </button>
       <button :disabled="!canSearch()" title="Find (Ctrl/Cmd+F)" @click="openFind">Find</button>
       <span class="spacer" />
-      <span v-if="markdown !== null" class="info">{{ fileName }}</span>
+      <span v-if="markdown !== null" class="info">
+        {{ fileName }}<template v-if="dirty"> •</template>
+      </span>
       <span v-else-if="doc" class="info">
         {{ fileName }} ·
         <template v-if="doc.kind === 'image'">
@@ -307,8 +432,18 @@ onBeforeUnmount(() => {
         @page-change="(i: number) => (currentPage = i)"
         @error="(m: string) => (error = m)"
       />
+      <MarkdownEditor
+        v-if="markdown !== null && editing"
+        ref="mdViewer"
+        class="md-overlay"
+        :source="mdSource ?? ''"
+        :path="mdPath"
+        :zoom="zoom"
+        @update:source="(t: string) => (mdSource = t)"
+        @zoom-by="zoomBy"
+      />
       <MarkdownViewer
-        v-if="markdown !== null"
+        v-else-if="markdown !== null"
         ref="mdViewer"
         class="md-overlay"
         :html="markdown"

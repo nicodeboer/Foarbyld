@@ -38,6 +38,16 @@ export const openDocument = (path: string) => invoke<DocInfo>("open_document", {
 /** Sanitized HTML for a Markdown file (rendered in Rust, independent of PDFium). */
 export const openMarkdown = (path: string) => invoke<string>("open_markdown", { path });
 
+/** Markdown source for the editor; rejects files that are not valid UTF-8. */
+export const readMarkdown = (path: string) => invoke<string>("read_markdown", { path });
+
+/** Sanitized HTML for unsaved source; `path` (if saved) resolves relative images. */
+export const renderMarkdown = (text: string, path: string | null) =>
+  invoke<string>("render_markdown", { text, path });
+
+/** Writes Markdown source atomically; only `.md` and `.markdown` paths are accepted. */
+export const saveMarkdown = (path: string, text: string) => invoke<void>("save_markdown", { path, text });
+
 export const closePdf = (doc: number) => invoke<void>("close_pdf", { doc });
 
 export const engineError = () => invoke<string | null>("engine_error");

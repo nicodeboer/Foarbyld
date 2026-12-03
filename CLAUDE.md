@@ -12,10 +12,10 @@ Tauri 2 shell · Vue 3 + TypeScript (Vite) · Rust core · PDFium via `pdfium-re
 ```
 crates/pdf-core/   PDFium engine on its own worker thread; no UI deps; unit/integration tested
 crates/md-core/    Markdown -> sanitized HTML (pulldown-cmark + ammonia); no UI deps; unit tested (`cargo test -p md-core`)
-src-tauri/         Tauri commands (open_document, open_markdown, render_page, page_text, search_text, close_pdf, engine_error, initial_file)
-src/               Vue UI: App.vue (toolbar, find bar), components/PdfViewer.vue (virtual scroll, selection, highlights), components/MarkdownViewer.vue, components/ThumbnailSidebar.vue, lib/api.ts, lib/textLayer.ts (pure selection/hit-test helpers, vitest)
+src-tauri/         Tauri commands (open_document, open_markdown, read_markdown, render_markdown, save_markdown, render_page, page_text, search_text, close_pdf, engine_error, initial_file)
+src/               Vue UI: App.vue (toolbar, find bar), components/PdfViewer.vue (virtual scroll, selection, highlights), components/MarkdownViewer.vue, components/MarkdownEditor.vue (source + live preview), components/ThumbnailSidebar.vue, lib/api.ts, lib/textLayer.ts (pure selection/hit-test helpers, vitest)
 scripts/           fetch-pdfium.mjs (pinned version + SHA-256), make-test-pdf.mjs
-docs/adr/          Architecture decision records (0001 Tauri, 0002 PDFium, 0003 Apache-2.0, 0004 Markdown)
+docs/adr/          Architecture decision records (0001 Tauri, 0002 PDFium, 0003 Apache-2.0, 0004 Markdown, 0005 Markdown editing)
 ```
 
 ## Commands
@@ -74,5 +74,5 @@ Linux needs: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindi
 
 ## Status / next steps
 
-Done: PDF open/render/zoom/scroll, drag & drop, Markdown viewer, images (image-rs), text selection + copy, find (Ctrl/Cmd+F), thumbnail sidebar, CI workflow (Ubuntu + Windows; not yet run).
+Done: PDF open/render/zoom/scroll, drag & drop, Markdown viewer and editor (new/edit/save, ADR 0005), images (image-rs), text selection + copy, find (Ctrl/Cmd+F), thumbnail sidebar, CI workflow (Ubuntu + Windows; not yet run).
 Not yet: selection/find UI and the Markdown viewer never exercised in the real webview on Linux (Markdown find via `window.find` is untested on every platform); annotations; page reorder/merge; signing; packaging (Flatpak, winget, code signing).

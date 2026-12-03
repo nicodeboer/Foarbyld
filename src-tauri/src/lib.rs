@@ -1,3 +1,4 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
@@ -65,6 +66,65 @@ fn open_markdown(path: String) -> Result<String, String> {
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
     let text = String::from_utf8_lossy(&bytes);
     Ok(md_core::render(&text, path.parent()))
+}
+
+fn is_markdown_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
+}
+
+/// Writes to a temp file next to `path` and renames it over `path`, so a failed
+/// write never leaves a truncated document behind.
+fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let dir = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let result = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// Reads a Markdown file as text for the editor. Invalid UTF-8 is an error, so
+/// saving cannot silently replace bytes the user never saw.
+#[tauri::command(async)]
+fn read_markdown(path: String) -> Result<String, String> {
+    let path = Path::new(&path);
+    if !is_markdown_path(path) {
+        return Err("Not a Markdown file".into());
+    }
+    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > MAX_MARKDOWN_BYTES {
+        return Err(format!("File is too large to edit ({} MB)", len / (1024 * 1024)));
+    }
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    String::from_utf8(bytes).map_err(|_| "File is not valid UTF-8 and cannot be edited".to_string())
+}
+
+/// Renders unsaved editor text for the live preview. Relative images resolve
+/// against the directory of `path`, if the document has been saved somewhere.
+#[tauri::command(async)]
+fn render_markdown(text: String, path: Option<String>) -> String {
+    let base = path.as_deref().map(Path::new).and_then(Path::parent);
+    md_core::render(&text, base)
+}
+
+/// Saves editor text to a Markdown file. Only `.md` and `.markdown` paths are written.
+#[tauri::command(async)]
+fn save_markdown(path: String, text: String) -> Result<(), String> {
+    let path = Path::new(&path);
+    if !is_markdown_path(path) {
+        return Err("Only .md and .markdown files can be saved".into());
+    }
+    write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Returns raw bytes: `[width: u32 LE][height: u32 LE][RGBA pixels...]`.
@@ -136,6 +196,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_document,
             open_markdown,
+            read_markdown,
+            render_markdown,
+            save_markdown,
             page_text,
             search_text,
             render_page,
@@ -145,4 +208,58 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Foarbyld");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("foarbyld-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn accepts_only_markdown_extensions() {
+        assert!(is_markdown_path(Path::new("notes.md")));
+        assert!(is_markdown_path(Path::new("notes.MARKDOWN")));
+        assert!(!is_markdown_path(Path::new("notes.txt")));
+        assert!(!is_markdown_path(Path::new("notes")));
+        assert!(!is_markdown_path(Path::new("notes.md.exe")));
+    }
+
+    #[test]
+    fn atomic_write_replaces_file_and_leaves_no_temp_file() {
+        let dir = temp_dir("atomic");
+        let file = dir.join("doc.md");
+        write_atomic(&file, b"first").unwrap();
+        write_atomic(&file, "tweede ü".as_bytes()).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "tweede ü");
+        let entries = std::fs::read_dir(&dir).unwrap().count();
+        assert_eq!(entries, 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn save_rejects_non_markdown_paths() {
+        let dir = temp_dir("reject");
+        let file = dir.join("doc.txt");
+        assert!(save_markdown(file.to_string_lossy().into_owned(), "x".into()).is_err());
+        assert!(!file.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn read_rejects_non_utf8_but_round_trips_text() {
+        let dir = temp_dir("read");
+        let good = dir.join("good.md");
+        let bad = dir.join("bad.md");
+        save_markdown(good.to_string_lossy().into_owned(), "# Hallo ü".into()).unwrap();
+        std::fs::write(&bad, [0xff, 0xfe, 0x00]).unwrap();
+        assert_eq!(read_markdown(good.to_string_lossy().into_owned()).unwrap(), "# Hallo ü");
+        assert!(read_markdown(bad.to_string_lossy().into_owned()).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
