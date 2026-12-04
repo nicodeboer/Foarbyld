@@ -4,6 +4,9 @@ target/
 testdata/
 *.log
 
+# Understand-Anything knowledge graph (local)
+.ua/
+
 # PDFium binaries are fetched by `npm run fetch:pdfium`
 src-tauri/resources/pdfium/*
 !src-tauri/resources/pdfium/README.txt
