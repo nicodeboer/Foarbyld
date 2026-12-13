@@ -7,16 +7,31 @@ Tauri and a PDFium-backed renderer; see
 
 Stack: Tauri 2 · Vue 3 + TypeScript · Rust · PDFium. See [docs/adr](docs/adr).
 
-Features so far: PDF viewing (zoom, virtual scrolling), Markdown (`.md`), images (PNG, JPEG, GIF,
-WebP, BMP, TIFF), text selection and copy, find in document (Ctrl/Cmd+F), page thumbnail sidebar, drag & drop.
+## Features
+
+- **PDF**: zoom, virtual scrolling, page thumbnail sidebar, text selection and copy, find in document (Ctrl/Cmd+F).
+- **Images**: PNG, JPEG, GIF, WebP, BMP, TIFF, shown as a one-page document (100% zoom is 1:1).
+- **Markdown** (`.md`, `.markdown`): a sanitized reading view
+  ([ADR 0004](docs/adr/0004-markdown-viewing-in-the-webview.md)), plus creating and editing documents
+  ([ADR 0005](docs/adr/0005-markdown-editing.md)):
+  - **New** (Ctrl/Cmd+N) starts an empty document; **Edit** opens an existing one; **Done** returns to the reading view.
+  - Split editor: source on the left, live preview on the right, rendered by the same sanitizer as the viewer.
+  - Formatting toolbar: bold (Ctrl/Cmd+B), italic (Ctrl/Cmd+I), strikethrough, inline code, headings H1–H3,
+    link (Ctrl/Cmd+K), bullet / numbered / task lists, quote, code block, table and horizontal rule.
+  - **Save** (Ctrl/Cmd+S) writes atomically (temporary file + rename); a new document asks where to save.
+    Unsaved changes show a `•` next to the name, and opening another file, creating a new one or closing
+    the window asks whether to save first.
+- Open files with the toolbar or by drag & drop.
 
 ## Layout
 
 ```
 crates/pdf-core/   PDFium engine on a worker thread, no UI dependencies (unit-testable)
 crates/md-core/    Markdown -> sanitized HTML (pulldown-cmark + ammonia), no UI dependencies
-src-tauri/         Tauri shell: commands open_document / open_markdown / render_page / page_text / search_text / close_pdf
-src/               Vue UI: virtual-scrolling viewer, zoom, text selection, find, drag & drop, Markdown viewer
+src-tauri/         Tauri shell: commands open_document / open_markdown / read_markdown / render_markdown /
+                   save_markdown / render_page / page_text / search_text / close_pdf
+src/               Vue UI: virtual-scrolling viewer, zoom, text selection, find, drag & drop,
+                   Markdown viewer and editor (source + formatting toolbar + live preview)
 scripts/           fetch-pdfium.mjs (pinned + SHA-256 verified), make-test-pdf.mjs
 docs/adr/          Architecture decision records
 ```
@@ -57,7 +72,7 @@ Markdown renderer tests (no PDFium needed):
 cargo test -p md-core
 ```
 
-Frontend tests (selection / hit-testing helpers):
+Frontend tests (selection / hit-testing helpers, Markdown toolbar edits):
 
 ```sh
 npm test
@@ -72,15 +87,18 @@ Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.
 git tag -a v0.1.0 -m "Foarbyld 0.1.0" && git push origin v0.1.0
 ```
 
-The `Release` workflow builds Linux (.deb, .rpm, .AppImage) and Windows (.msi, .exe)
-installers and attaches them to a **draft** GitHub release. Review it and publish.
+The `Release` workflow builds Linux (.deb, .rpm, .AppImage), Windows (.msi, .exe) and
+macOS (.dmg, Apple Silicon only, ad-hoc signed, not notarized) installers and attaches them to a **draft** GitHub release. Review it and publish.
 Builds are unsigned. Tags with a hyphen (`v0.2.0-rc1`) become pre-releases.
 
 ## Known limitations of the prototype
 
 - Images (PNG, JPEG, GIF, WebP, BMP, TIFF) open as a one-page document: first frame only for animations, no text/search.
-- Text selection and find are PDF-only. Selection is drawn by Foarbyld from PDFium glyph boxes (not native DOM selection);
+- Custom text selection and the Rust-side find are PDF-only. Selection is drawn by Foarbyld from PDFium glyph boxes (not native DOM selection);
   find is a plain substring search (case toggle, matches across line breaks), no OCR. Pages whose MediaBox does not start at (0,0) may show offset highlights.
+- Markdown find uses the webview's `window.find`: it searches on Enter / Shift+Enter, not while typing, and is not yet tested on every platform.
+- Only UTF-8 Markdown can be edited (other encodings can still be viewed). No auto-save, no undo beyond the
+  text field's own history, and no live reload when the file changes on disk.
 - No annotations.
 - Rendering is serialised on one PDFium thread; bitmaps are converted BGRA → RGBA on the CPU.
 - The page cache is limited by bytes (256 MB) but not yet by document count.
