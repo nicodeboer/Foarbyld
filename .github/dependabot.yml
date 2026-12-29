@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories:
+      - "/"
+      - "/crates/md-core"
+      - "/crates/pdf-core"
+      - "/src-tauri"
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directories:
+      - "/"
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directories:
+      - "/"
+    schedule:
+      interval: weekly
