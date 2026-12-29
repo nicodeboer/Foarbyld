@@ -3,9 +3,6 @@ updates:
   - package-ecosystem: cargo
     directories:
       - "/"
-      - "/crates/md-core"
-      - "/crates/pdf-core"
-      - "/src-tauri"
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
@@ -18,3 +15,7 @@ updates:
       - "/"
     schedule:
       interval: weekly
+    ignore:
+      # Types follow the Node version CI runs on, not the newest release.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
