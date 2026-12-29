@@ -8,4 +8,4 @@ description = "Markdown to sanitized HTML for Foarbyld, without any UI dependenc
 [dependencies]
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 ammonia = "4"
-base64 = "0.22"
+base64 = "0.23"
