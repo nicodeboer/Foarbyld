@@ -8,7 +8,7 @@ description = "PDF engine for Foarbyld: PDFium wrapper without any UI dependency
 [dependencies]
 # PDFium runs on a single worker thread (see lib.rs), so the crate's
 # `thread_safe` mutex wrapper and the `image` integration are not needed.
-pdfium-render = { version = "0.8", default-features = false, features = ["pdfium_latest"] }
+pdfium-render = { version = "0.9", default-features = false, features = ["pdfium_latest"] }
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 # Pure-Rust decoders only (no GPL/native deps); EXIF orientation is applied on open.
